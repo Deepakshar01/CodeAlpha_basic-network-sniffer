@@ -1,0 +1,97 @@
+from scapy.all import sniff, IP, TCP, UDP, ICMP, Raw
+from typing import Optional
+from colorama import Fore, Style, init
+
+init(autoreset=True)  # Initialize colorama
+
+class PacketAnalyzer:
+    """
+    A class to capture and analyze network packets in real-time.
+    Displays source/destination IPs, protocols, ports, and payloads with colored output.
+    """
+
+    def __init__(self):
+        self.packet_count = 0
+
+    def analyze_packet(self, packet) -> None:
+        """
+        Callback function to process each captured packet.
+        """
+        if IP not in packet:
+            return  # Ignore non-IP packets
+
+        self.packet_count += 1
+        ip_layer = packet[IP]
+        src_ip = ip_layer.src
+        dst_ip = ip_layer.dst
+        proto_num = ip_layer.proto
+
+        proto_name, sport, dport, payload = self._extract_protocol_info(packet, proto_num)
+
+        self._print_packet_info(src_ip, dst_ip, proto_name, sport, dport, payload)
+
+    def _extract_protocol_info(self, packet, proto_num: int) -> tuple[str, Optional[int], Optional[int], bytes]:
+        """
+        Extract protocol name, ports, and payload based on protocol number.
+        """
+        if proto_num == 6 and TCP in packet:  # TCP
+            proto_name = "TCP"
+            sport = packet[TCP].sport
+            dport = packet[TCP].dport
+            payload = bytes(packet[TCP].payload)
+        elif proto_num == 17 and UDP in packet:  # UDP
+            proto_name = "UDP"
+            sport = packet[UDP].sport
+            dport = packet[UDP].dport
+            payload = bytes(packet[UDP].payload)
+        elif proto_num == 1 and ICMP in packet:  # ICMP
+            proto_name = "ICMP"
+            sport = None
+            dport = None
+            payload = bytes(packet[ICMP].payload)
+        else:
+            proto_name = f"Other (Protocol {proto_num})"
+            sport = None
+            dport = None
+            # Try to get raw payload if available
+            payload = bytes(packet[Raw].load) if Raw in packet else b""
+
+        return proto_name, sport, dport, payload
+
+    def _print_packet_info(self, src_ip: str, dst_ip: str, proto_name: str,
+                           sport: Optional[int], dport: Optional[int], payload: bytes) -> None:
+        """
+        Nicely format and print packet information with colors.
+        """
+        print(f"{Fore.CYAN}{'-'*40}")
+        print(f"{Fore.GREEN}Packet #{self.packet_count}")
+        print(f"{Fore.YELLOW}Source IP: {Fore.WHITE}{src_ip}")
+        print(f"{Fore.YELLOW}Destination IP: {Fore.WHITE}{dst_ip}")
+        print(f"{Fore.YELLOW}Protocol: {Fore.WHITE}{proto_name}")
+
+        if sport is not None and dport is not None:
+            print(f"{Fore.YELLOW}Source Port: {Fore.WHITE}{sport}")
+            print(f"{Fore.YELLOW}Destination Port: {Fore.WHITE}{dport}")
+
+        if payload:
+            # Show first 50 bytes of payload for brevity
+            display_payload = payload[:50]
+            printable_payload = display_payload.decode(errors='replace')
+            print(f"{Fore.YELLOW}Payload (first 50 bytes): {Fore.WHITE}{printable_payload}")
+        else:
+            print(f"{Fore.YELLOW}Payload: {Fore.WHITE}<No Payload>")
+
+        print(Style.RESET_ALL)
+
+def main():
+    print(f"{Fore.MAGENTA}Starting packet capture... Press Ctrl+C to stop.{Style.RESET_ALL}")
+    analyzer = PacketAnalyzer()
+    try:
+        sniff(prn=analyzer.analyze_packet, store=False)
+    except PermissionError:
+        print(f"{Fore.RED}Error: You need to run this script with elevated privileges (e.g., sudo).")
+    except KeyboardInterrupt:
+        print(f"\n{Fore.MAGENTA}Capture stopped by user. Total packets captured: {analyzer.packet_count}")
+
+if __name__ == "__main__":
+    main()
